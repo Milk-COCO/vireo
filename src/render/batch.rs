@@ -4716,10 +4716,8 @@ impl DrawBatch {
         self.invalidate_transform_cache();
     }
 
-    /// Draw any [`crate::shapes::Shape`] through the instanced SDF path.
-    ///
-    /// This mirrors [`crate::shapes::draw_shape`]. In geometry mode
-    /// (`sdf_feather = None`) individual calls fall back to the ordinary mesh path.
+    /// 按 [`crate::shapes::Shape`] 走实例入口（与 `draw_shape` 同义：按 `sdf_feather`
+    /// 落 SDF 实例或几何模板实例；`sdf_feather = None` 时落到几何模板，不是 mesh）。
     pub fn instance_shape(
         &mut self,
         shape: &crate::shapes::Shape<'_>,

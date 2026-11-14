@@ -141,6 +141,9 @@ let mat = app.material_with_vertex_shader(FRAG_WGSL, VERT_WGSL, ShapeVertexLayou
 
 声明之外的绘制路径会被**跳过并 warn-once**（不回落 mesh，避免"类型匹配、语义全错"的管线）。
 
+各布局的完整顶点契约、uv 语义（几何模板的模板 uv 是归一化值，纹理 uv 在
+`GeoInstance.uv_rect`）与实例合并开关见 [instancing.md](instancing.md)。
+
 ## 7. 深度 / 模板
 
 ```rust

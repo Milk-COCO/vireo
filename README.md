@@ -158,6 +158,8 @@ async fn main(app: App) {
 
 ## 深入阅读
 
+- [实例化](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/instancing.md)
+  —— 三条实例化路径（SDF 实例 / 几何模板 / 粒子）、自定义顶点着色器契约、合并开关与常见坑。
 - [自定义材质（Material ABI）](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/material.md)
   —— `material_main` 契约、`MaterialInput` 字段、4-group 布局、MRT 多输出、自管 bind group。
 - [帧率、垂直同步与限流](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/throttling.md)
