@@ -27,7 +27,7 @@ pub(crate) fn geo_emit_rectangle(batch: &mut DrawBatch, w: f32, h: f32, color: C
     let mut k = 0x51E774B9u64;
     k = mix_key(k, w);
     k = mix_key(k, h);
-// uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
+    // uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
     batch.geo_emit_template(k, |b| emit_rectangle(b, w, h, color), color);
 }
 
@@ -49,7 +49,7 @@ pub(crate) fn geo_emit_rounded_rect(
     k = mix_key(k, w);
     k = mix_key(k, h);
     k = mix_key(k, radius);
-// uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
+    // uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
     batch.geo_emit_template(k, |b| emit_rounded_rect(b, w, h, radius, color), color);
 }
 
@@ -59,7 +59,7 @@ pub(crate) fn geo_emit_circle(batch: &mut DrawBatch, r: f32, color: Color) {
     }
     let mut k = 0x53E994BBu64;
     k = mix_key(k, r);
-// uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
+    // uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
     batch.geo_emit_template(k, |b| emit_circle(b, r, color), color);
 }
 
@@ -70,7 +70,7 @@ pub(crate) fn geo_emit_ellipse(batch: &mut DrawBatch, rx: f32, ry: f32, color: C
     let mut k = 0x54EA94BCu64;
     k = mix_key(k, rx);
     k = mix_key(k, ry);
-// uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
+    // uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
     batch.geo_emit_template(k, |b| emit_ellipse(b, rx, ry, color), color);
 }
 
@@ -123,7 +123,7 @@ pub(crate) fn geo_emit_line_chain(
         k = mix_key(k, *px);
         k = mix_key(k, *py);
     }
-// uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
+    // uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
     let pts = points.to_vec();
     batch.geo_emit_template(k, |b| emit_line_chain(b, &pts, thickness, color), color);
 }
@@ -163,7 +163,7 @@ pub(crate) fn geo_emit_triangle(
     k = mix_key(k, y2);
     k = mix_key(k, x3);
     k = mix_key(k, y3);
-// uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
+    // uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
     batch.geo_emit_template(
         k,
         |b| emit_triangle(b, x1, y1, x2, y2, x3, y3, color),
@@ -183,7 +183,7 @@ pub(crate) fn geo_emit_polygon(batch: &mut DrawBatch, points: &[(f32, f32)], col
         k = mix_key(k, *px);
         k = mix_key(k, *py);
     }
-// uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
+    // uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
     let pts = points.to_vec();
     batch.geo_emit_template(k, |b| emit_polygon(b, &pts, color), color);
 }
@@ -206,7 +206,7 @@ pub(crate) fn geo_emit_sector(
     k = mix_key(k, r);
     k = mix_key(k, start_angle);
     k = mix_key(k, end_angle);
-// uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
+    // uv 只进实例的 `uv_rect`，不进模板 key：同形状不同 uv 子矩形要能合批。
     batch.geo_emit_template(
         k,
         |b| emit_sector(b, r, start_angle, end_angle, color),

@@ -129,6 +129,10 @@ impl GeoVertex {
 ///
 /// 模板顶点只存**归一化** uv（0..1），真正的 uv 区间由实例的 `uv_rect` 给：
 /// 同一形状、不同 uv 子区域的实例因此共用同一个模板（一次 draw）。
+///
+/// 布局 **56B**：`u32×3`(12) + `color`(16) + `transform_index`(4) + `uv_rect`(16) +
+/// `_pad`(8)。`_pad` 让结构体按 8B 对齐收尾，`array<GeoInstance>` 的步长与顶点步长
+/// 因此一致（顶点属性只用到 offset 12 / 28 / 32 三处，见 [`Self::desc`]）。
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct GeoInstance {
@@ -139,7 +143,7 @@ pub struct GeoInstance {
     pub transform_index: u32,
     /// `[u0, v0, u1, v1]`：实例自己的 uv 区间（整张时是 (0,0)-(1,1)）。
     pub uv_rect: [f32; 4],
-    /// 补齐到 16B 对齐（`array<GeoInstance>` / 顶点步长都要求）。
+    /// 补到 8B 收尾（`array<GeoInstance>` 步长与顶点步长一致）。
     pub _pad: [u32; 2],
 }
 

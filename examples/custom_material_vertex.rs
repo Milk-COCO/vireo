@@ -85,7 +85,10 @@ fn vs_main(vertex: QuadVertex, @builtin(instance_index) inst_idx: u32) -> Vertex
 }
 "#;
 
-/// Geo 模板契约：TemplateVertex（position/uv）+ GeoInstanceInput（color/transform_index）。
+/// Geo 模板契约：TemplateVertex（position/归一化 uv）+ GeoInstanceInput（color/transform/uv_rect）。
+///
+/// `TemplateVertex.uv` 是**模板局部归一化值**（0..1），真正要采样的纹理 uv 由实例的
+/// `uv_rect`（`@location(4)`）给出 —— 这里用 `mix` 还原，与引擎内置 geo VS 一致。
 const GEO_VERTEX_WGSL: &str = r#"
 struct TemplateVertex {
     @location(0) position: vec2<f32>,
@@ -95,6 +98,7 @@ struct TemplateVertex {
 struct GeoInstanceInput {
     @location(2) color: vec4<f32>,
     @location(3) @interpolate(flat) transform_index: u32,
+    @location(4) uv_rect: vec4<f32>,
 };
 
 struct Camera {
@@ -128,7 +132,7 @@ fn vs_main(vertex: TemplateVertex, instance: GeoInstanceInput) -> VertexOutput {
     local_pos.x += 6.0 * sin(local_pos.y * 0.05);
     let world_pos = transforms[instance.transform_index] * vec3<f32>(local_pos, 1.0);
     out.position = camera.projection * vec4<f32>(world_pos.xy, 0.0, 1.0);
-    out.uv = vertex.uv;
+    out.uv = mix(instance.uv_rect.xy, instance.uv_rect.zw, vertex.uv);
     out.color = instance.color;
     out.sdf_params = vec4<f32>(0.0);
     out.local_pos = vertex.position;

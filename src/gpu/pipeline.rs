@@ -511,9 +511,12 @@ pub(crate) enum MaterialTarget {
 ///   `InstanceData` storage（vertex-pulling，VS 按 `instance_index` 读取）；
 ///   1 dc 跨参数合并（round-38+ 父提交基线）。
 ///   custom VS 须按 SDF 实例契约读取（`QuadVertex` + `instances` storage）。
-/// - `GeoInstance`：双 buffer `[GeoVertex, GeoInstance]`（16B + 32B），
-///   共享模板 + 每实例 color/transform；支持 `merge_geo_templates` 合并。
+/// - `GeoInstance`：双 buffer `[GeoVertex, GeoInstance]`（16B + 56B），
+///   共享模板 + 每实例 color/transform/uv 子矩形；支持 `merge_geo_templates` 合并。
 ///   custom VS 须按几何实例契约读取（`GeoVertex` + `GeoInstance`）。
+///   ⚠️ `GeoVertex.uv` 是**模板局部归一化值**（0..1，越界顶点给 <0/>1），不是纹理 uv：
+///   纹理子矩形在 `GeoInstance.uv_rect`（`@location(4)`），要贴图的自定义 VS 必须自己
+///   `out.uv = mix(inst.uv_rect.xy, inst.uv_rect.zw, vertex.uv)`（引擎内置 VS 就是这么做的）。
 /// - `Particle`：双 buffer `[QuadVertex, ParticleInstance]`（8B + 152B），
 ///   共享 unit quad + 每实例 spawn 参数；VS 按 `camera.time` 积分（pos/fade），
 ///   FS 极简（tex×color，无 SDF）。**仅 fragment-only Material 可用**（custom VS 在

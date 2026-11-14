@@ -3469,6 +3469,11 @@ impl DrawBatch {
     /// `vertices`/`indices`，运行原 mesh 发射器捕获几何，再剥掉 color/transform
     /// 转成模板登记。
     ///
+    /// 捕获时把画笔 uv 临时设为整张 `(0,0)-(1,1)`：mesh 发射器的 `shape_uv` 按形状
+    /// bounds 归一化，于是顶点 uv 天然就是位置参数 `n`（越界顶点给 <0 / >1，与 mesh
+    /// 路径的线性外推一致）。这样 `mix(uv_rect, n)` 对**任意**形状都精确，不依赖
+    /// "顶点恰好覆盖 bounds 两端"这种形状相关假设。
+    ///
     /// 复用原 mesh 发射器意味着模板与 mesh 路径几何**逐位一致**，无分叉。
     pub(crate) fn geo_emit_template(
         &mut self,
@@ -3485,7 +3490,10 @@ impl DrawBatch {
         }
         let saved_vertices = std::mem::take(&mut self.vertices);
         let saved_indices = std::mem::take(&mut self.indices);
+        let saved_uv = self.uv;
+        self.uv = UvRect::default();
         emit(self);
+        self.uv = saved_uv;
         let captured_vertices = std::mem::replace(&mut self.vertices, saved_vertices);
         let captured_indices = std::mem::replace(&mut self.indices, saved_indices);
         if captured_vertices.is_empty() || captured_indices.is_empty() {
@@ -3493,28 +3501,11 @@ impl DrawBatch {
         }
         // 发射器内部已调用 `current_transform_index()` 并缓存；此处复用。
         let transform_index = self.current_transform_index();
-        // 捕获到的 uv 一定是本实例 uv 区间的线性映射：把区间归一化成 0..1，
-        // 原区间留给实例，模板于是与 uv 无关。
-        let mut uv_min = [f32::INFINITY; 2];
-        let mut uv_max = [f32::NEG_INFINITY; 2];
-        for v in &captured_vertices {
-            uv_min[0] = uv_min[0].min(v.uv[0]);
-            uv_min[1] = uv_min[1].min(v.uv[1]);
-            uv_max[0] = uv_max[0].max(v.uv[0]);
-            uv_max[1] = uv_max[1].max(v.uv[1]);
-        }
-        let (du, dv) = (uv_max[0] - uv_min[0], uv_max[1] - uv_min[1]);
         let mut geo_vertices = Vec::with_capacity(captured_vertices.len());
         for v in captured_vertices {
-            let uv = if du > 0.0 && dv > 0.0 {
-                [(v.uv[0] - uv_min[0]) / du, (v.uv[1] - uv_min[1]) / dv]
-            } else {
-                // 退化（单像素/零尺寸 uv）：保持原样，实例按整张处理。
-                [0.0, 0.0]
-            };
             geo_vertices.push(GeoVertex {
                 position: v.position,
-                uv,
+                uv: v.uv,
             });
         }
         let template = self.ensure_geo_template(key, geo_vertices, captured_indices);

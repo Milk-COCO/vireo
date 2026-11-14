@@ -53,6 +53,12 @@
   精确 SDF 胖 **+1.5%~+4%**，但尖角并不更锐；每像素 4B 再加 range 补边，导致 **10–20×**
   内存；满屏实测 **821ms/帧**；而「改字号不重建」已由尺寸阶梯以约 1/10 内存实现。
   详见 `docs/reference/text-style.md` §5。
+- **BREAKING：自定义 geo 顶点着色器的 uv 契约**：`ShapeVertexLayout::GeoInstance` 的
+  模板顶点 uv 现在是**模板局部归一化值**（0..1），纹理子矩形由实例的 `uv_rect`
+  （`@location(4)`）给出。要贴图的自定义 VS 必须自己
+  `out.uv = mix(inst.uv_rect.xy, inst.uv_rect.zw, vertex.uv)`（引擎内置 VS 即此）。
+  收益：同一贴图的多个 uv 子矩形共用模板 ⇒ 合批成一次 draw。`GeoInstance` 布局
+  32B → 56B（`uv_rect` 16B + 8B 对齐补位）。
 - **BREAKING：库自己的错误统一为 `VireoError`**：材质 / 计算管线创建原本返回
   `Result<_, String>`（`App::material` 与 `GpuContext::create_material*` /
   `create_compute_pipeline`），现在返回 `Result<_, VireoError>`，诊断文本放在新增的

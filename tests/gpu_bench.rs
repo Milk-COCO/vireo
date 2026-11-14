@@ -500,6 +500,151 @@ fn geo_instance_template_dedup_and_draw_calls() {
     assert_eq!(draw_calls, 2, "同模板连续段应各自合并为 1 个 draw call");
 }
 
+/// 2×2 四色贴图（左上红 / 右上绿 / 左下蓝 / 右下黄）。
+fn quad_texture(gpu: &Arc<GpuContext>) -> Texture {
+    let mut px = Vec::with_capacity(2 * 2 * 4);
+    for c in [
+        [255u8, 0, 0, 255], // TL
+        [0, 255, 0, 255],   // TR
+        [0, 0, 255, 255],   // BL
+        [255, 255, 0, 255], // BR
+    ] {
+        px.extend_from_slice(&c);
+    }
+    Texture::from_rgba(2, 2, &px, gpu)
+}
+
+fn rgb_at(px: &[u8], w: usize, x: usize, y: usize) -> (u8, u8, u8) {
+    let i = (y * w + x) * 4;
+    (px[i], px[i + 1], px[i + 2])
+}
+
+/// **geo 路径的 uv 子矩形必须精确**：`uv_rect` 只进实例，模板顶点是归一化 uv。
+///
+/// 回归点：曾经在捕获模板时用"首个实例顶点的 uv 最小/最大值"反推区间并归一化，
+/// 只有当顶点恰好覆盖形状 bounds 两端时才正确（部分弧、斜折线都不满足）。
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn geo_uv_subrect_samples_correct_region() {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let gpu = Arc::new(GpuContext::new(&instance));
+    let tex = quad_texture(&gpu);
+    let canvas = OffscreenCanvas::new(&gpu, 64, 64);
+
+    // 只采样右下象限（黄）：四边形中心落在 uv (0.75, 0.75)。
+    let mut b = DrawBatch::new();
+    b.clear_sdf_feather();
+    b.set_texture(Some(&tex));
+    b.set_uv(0.5, 0.5, 1.0, 1.0);
+    draw_rectangle(&mut b, Pos::new(8.0, 8.0), 48.0, 48.0, Some(WHITE));
+    canvas.draw(Some(BLACK), &[&b]);
+    let px = canvas.read_pixels();
+    let (r, g, bl) = rgb_at(&px, 64, 32, 32);
+    assert!(
+        r > 200 && g > 200 && bl < 60,
+        "uv 子矩形应采到右下（黄），实际 ({r},{g},{bl})"
+    );
+
+    // 另一象限（红）：左上。
+    let mut b = DrawBatch::new();
+    b.clear_sdf_feather();
+    b.set_texture(Some(&tex));
+    b.set_uv(0.0, 0.0, 0.5, 0.5);
+    draw_rectangle(&mut b, Pos::new(8.0, 8.0), 48.0, 48.0, Some(WHITE));
+    canvas.draw(Some(BLACK), &[&b]);
+    let px = canvas.read_pixels();
+    let (r, g, bl) = rgb_at(&px, 64, 32, 32);
+    assert!(
+        r > 200 && g < 60 && bl < 60,
+        "uv 子矩形应采到左上（红），实际 ({r},{g},{bl})"
+    );
+    println!("  geo uv 子矩形采样正确（右下黄 / 左上红）✓");
+}
+
+/// 同一形状、**不同 uv 子矩形**必须共用模板并合批成 1 个 draw，且各自采样正确。
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn geo_uv_subrects_share_template_one_draw() {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let gpu = Arc::new(GpuContext::new(&instance));
+    let tex = quad_texture(&gpu);
+    let canvas = OffscreenCanvas::new(&gpu, 64, 64);
+
+    let mut b = DrawBatch::new();
+    b.clear_sdf_feather();
+    b.set_texture(Some(&tex));
+    b.set_uv(0.0, 0.0, 0.5, 0.5); // 左上（红）
+    draw_rectangle(&mut b, Pos::new(0.0, 0.0), 32.0, 64.0, Some(WHITE));
+    b.set_uv(0.5, 0.5, 1.0, 1.0); // 右下（黄）
+    draw_rectangle(&mut b, Pos::new(32.0, 0.0), 32.0, 64.0, Some(WHITE));
+
+    let stats = b.shape_stats();
+    assert_eq!(stats.geo_templates, 1, "同形状不同 uv 应共用 1 个模板");
+    assert_eq!(stats.geo_instances, 2, "两段应各 1 个实例");
+
+    canvas.draw(Some(BLACK), &[&b]);
+    let px = canvas.read_pixels();
+    let (r, g, bl) = rgb_at(&px, 64, 16, 32);
+    assert!(
+        r > 200 && g < 60 && bl < 60,
+        "左块应采样左上（红），实际 ({r},{g},{bl})"
+    );
+    let (r, g, bl) = rgb_at(&px, 64, 48, 32);
+    assert!(
+        r > 200 && g > 200 && bl < 60,
+        "右块应采样右下（黄），实际 ({r},{g},{bl})"
+    );
+    let dc = canvas.last_draw_calls();
+    assert_eq!(dc, 1, "不同 uv 子矩形应合批成 1 个 draw，实际 {dc}");
+    println!("  geo 不同 uv 子矩形：1 模板 / 1 draw，采样各自正确 ✓");
+}
+
+/// **部分弧**（顶点不覆盖 bounds 两端）的 uv 也必须精确。
+///
+/// 取 0..π/2 扇形 + 横向 0→255 渐变贴图：扇形内部的点按位置线性映射到 uv，
+/// 若归一化按"顶点 uv 区间"反推，中间会被压到贴图左侧（明显偏暗）。
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn geo_sector_partial_arc_uv_is_affine() {
+    const N: u32 = 8;
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let gpu = Arc::new(GpuContext::new(&instance));
+
+    let mut grad = Vec::with_capacity((N * 4) as usize);
+    for i in 0..N {
+        let v = (i * 255 / (N - 1)) as u8;
+        grad.extend_from_slice(&[v, v, v, 255]);
+    }
+    let tex = Texture::from_rgba(N, 1, &grad, &gpu);
+
+    let canvas = OffscreenCanvas::new(&gpu, 128, 128);
+    let mut b = DrawBatch::new();
+    b.clear_sdf_feather();
+    b.set_texture(Some(&tex));
+    draw_sector(
+        &mut b,
+        Pos::new(64.0, 64.0),
+        40.0,
+        0.0,
+        std::f32::consts::FRAC_PI_2,
+        Some(WHITE),
+    );
+    canvas.draw(Some(BLACK), &[&b]);
+
+    // 扇形内部：局部 (14.14, 14.14) → u = (14.14+40)/80 ≈ 0.677。
+    // 贴图 0→255 线性：期望 ≈ 0.677*255 ≈ 173；按"顶点区间"归一化会掉到 ≈ 97。
+    let px = canvas.read_pixels();
+    let (r, _, _) = rgb_at(&px, 128, 78, 78);
+    assert!(
+        r > 140,
+        "部分弧内部 uv 应保持仿射（期望 ≈173），实际 {r} —— 偏低说明按顶点区间压缩了"
+    );
+    println!("  部分弧 uv 仿射正确（采样 {r}，期望 ≈173）✓");
+}
+
 #[test]
 #[ignore = "requires GPU; run with --ignored"]
 fn merge_geo_templates_groups_interleaved_instances() {
@@ -1346,8 +1491,9 @@ fn material_main(in: MaterialInput) -> vec4<f32> {
 }
 
 /// 带 custom vertex shader 的 Material + Geo（sdf_feather=None）：
-/// custom VS 按 geo 契约读取（GeoVertex 模板 @0/@1 + GeoInstance 属性 @2/@3），
+/// custom VS 按 geo 契约读取（GeoVertex 模板 @0/@1 + GeoInstance 属性 @2/@3/@4），
 /// 参与模板实例化路径（不 mesh 回退），同半径圆共享模板。
+/// `TemplateVertex.uv` 是模板局部归一化值，纹理 uv 由 `uv_rect`（@4）还原。
 #[test]
 #[ignore = "requires GPU; run with --ignored"]
 fn material_custom_vs_geo_instance_path() {
@@ -1360,6 +1506,7 @@ struct TemplateVertex {
 struct GeoInstanceInput {
     @location(2) color: vec4<f32>,
     @location(3) @interpolate(flat) transform_index: u32,
+    @location(4) uv_rect: vec4<f32>,
 };
 
 struct Camera {
@@ -1387,7 +1534,7 @@ fn vs_main(vertex: TemplateVertex, instance: GeoInstanceInput) -> VertexOutput {
     var out: VertexOutput;
     let world_pos = transforms[instance.transform_index] * vec3<f32>(vertex.position, 1.0);
     out.position = camera.projection * vec4<f32>(world_pos.xy, 0.0, 1.0);
-    out.uv = vertex.uv;
+    out.uv = mix(instance.uv_rect.xy, instance.uv_rect.zw, vertex.uv);
     out.color = instance.color;
     out.sdf_params = vec4<f32>(0.0);
     out.local_pos = vertex.position;
