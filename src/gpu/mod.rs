@@ -123,9 +123,12 @@ impl GeoVertex {
     }
 }
 
-/// 几何实例：引用 batch 内模板顶点/索引段 + 每实例 color/transform。
+/// 几何实例：引用 batch 内模板顶点/索引段 + 每实例 color/transform/**uv 子矩形**。
 /// 渲染时 `draw_indexed(idx_start..+index_count, base_vertex, instance_range)`，
 /// 其中 `base_vertex = template_vertex_start`（全局模板顶点表），索引为模板内局部索引。
+///
+/// 模板顶点只存**归一化** uv（0..1），真正的 uv 区间由实例的 `uv_rect` 给：
+/// 同一形状、不同 uv 子区域的实例因此共用同一个模板（一次 draw）。
 #[repr(C)]
 #[derive(Copy, Clone, Debug, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct GeoInstance {
@@ -134,6 +137,10 @@ pub struct GeoInstance {
     pub index_count: u32,
     pub color: [f32; 4],
     pub transform_index: u32,
+    /// `[u0, v0, u1, v1]`：实例自己的 uv 区间（整张时是 (0,0)-(1,1)）。
+    pub uv_rect: [f32; 4],
+    /// 补齐到 16B 对齐（`array<GeoInstance>` / 顶点步长都要求）。
+    pub _pad: [u32; 2],
 }
 
 impl GeoInstance {
@@ -151,6 +158,11 @@ impl GeoInstance {
                     offset: 28,
                     format: wgpu::VertexFormat::Uint32,
                     shader_location: 3,
+                },
+                wgpu::VertexAttribute {
+                    offset: 32,
+                    format: wgpu::VertexFormat::Float32x4,
+                    shader_location: 4,
                 },
             ],
         }

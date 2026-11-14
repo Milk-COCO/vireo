@@ -6,6 +6,9 @@ struct TemplateVertex {
 struct GeoInstanceInput {
     @location(2) color: vec4<f32>,
     @location(3) @interpolate(flat) transform_index: u32,
+    // uv 子矩形：模板顶点的 uv 已归一化到 (0,0)-(1,1)，这里映射到实例自己的区间。
+    // 同一个模板（纯几何）因此能被不同 uv 子区域的实例共用 ⇒ 一次 draw。
+    @location(4) uv_rect: vec4<f32>,
 };
 
 // 完整 VertexOutput（兼容 material FS）。geo shape 无 SDF 字段，全部填 0
@@ -37,7 +40,7 @@ fn vs_main(vertex: TemplateVertex, instance: GeoInstanceInput) -> VertexOutput {
     var out: VertexOutput;
     let world_pos = transforms[instance.transform_index] * vec3<f32>(vertex.position, 1.0);
     out.position = camera.projection * vec4<f32>(world_pos.xy, 0.0, 1.0);
-    out.uv = vertex.uv;
+    out.uv = mix(instance.uv_rect.xy, instance.uv_rect.zw, vertex.uv);
     out.color = instance.color;
     out.sdf_params = vec4<f32>(0.0);
     out.local_pos = vertex.position;

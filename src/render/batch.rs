@@ -3439,12 +3439,13 @@ impl DrawBatch {
             .filter(|t| t.vertex_start == vertex_start)
     }
 
-    /// 追加几何实例：引用模板 + 每实例 color/transform。
+    /// 追加几何实例：引用模板 + 每实例 color/transform/uv 子矩形。
     pub(crate) fn push_geo_instance(
         &mut self,
         template: GeoTemplate,
         color: crate::color::Color,
         transform_index: u32,
+        uv_rect: [f32; 4],
     ) {
         let start = self.geo_instances.len() as u32;
         self.geo_instances.push(GeoInstance {
@@ -3453,14 +3454,18 @@ impl DrawBatch {
             index_count: template.index_count,
             color: [color.r, color.g, color.b, color.a],
             transform_index,
+            uv_rect,
+            _pad: [0, 0],
         });
         self.record_geo_instance_command(start);
     }
 
     /// 几何模板生成 + 实例化（`draw_shape` 几何模式热路径）。
     ///
-    /// `key` 已含形状参数 + uv 位（由 shapes 层计算）。命中缓存：跳过整个
-    /// 网格生成，仅推一个实例（CPU 节省的核心）。未命中：暂时接管
+    /// `key` 只含**形状参数**（不含 uv）：模板顶点存归一化 uv（0..1），真正的 uv
+    /// 区间由实例的 `uv_rect` 给 ⇒ 同一形状、不同 uv 子区域的实例共用模板、合批成
+    /// 一次 draw（下游"按不透明包围盒/矩形分解绘制"就靠这条）。
+    /// 命中缓存：跳过整个网格生成，仅推一个实例（CPU 节省的核心）。未命中：暂时接管
     /// `vertices`/`indices`，运行原 mesh 发射器捕获几何，再剥掉 color/transform
     /// 转成模板登记。
     ///
@@ -3471,10 +3476,11 @@ impl DrawBatch {
         emit: impl FnOnce(&mut Self),
         color: crate::color::Color,
     ) {
+        let uv_rect = [self.uv.u0, self.uv.v0, self.uv.u1, self.uv.v1];
         if let Some(&slot) = self.geo_template_map.get(&key) {
             let template = self.geo_templates[slot as usize];
             let transform_index = self.current_transform_index();
-            self.push_geo_instance(template, color, transform_index);
+            self.push_geo_instance(template, color, transform_index, uv_rect);
             return;
         }
         let saved_vertices = std::mem::take(&mut self.vertices);
@@ -3487,15 +3493,32 @@ impl DrawBatch {
         }
         // 发射器内部已调用 `current_transform_index()` 并缓存；此处复用。
         let transform_index = self.current_transform_index();
+        // 捕获到的 uv 一定是本实例 uv 区间的线性映射：把区间归一化成 0..1，
+        // 原区间留给实例，模板于是与 uv 无关。
+        let mut uv_min = [f32::INFINITY; 2];
+        let mut uv_max = [f32::NEG_INFINITY; 2];
+        for v in &captured_vertices {
+            uv_min[0] = uv_min[0].min(v.uv[0]);
+            uv_min[1] = uv_min[1].min(v.uv[1]);
+            uv_max[0] = uv_max[0].max(v.uv[0]);
+            uv_max[1] = uv_max[1].max(v.uv[1]);
+        }
+        let (du, dv) = (uv_max[0] - uv_min[0], uv_max[1] - uv_min[1]);
         let mut geo_vertices = Vec::with_capacity(captured_vertices.len());
         for v in captured_vertices {
+            let uv = if du > 0.0 && dv > 0.0 {
+                [(v.uv[0] - uv_min[0]) / du, (v.uv[1] - uv_min[1]) / dv]
+            } else {
+                // 退化（单像素/零尺寸 uv）：保持原样，实例按整张处理。
+                [0.0, 0.0]
+            };
             geo_vertices.push(GeoVertex {
                 position: v.position,
-                uv: v.uv,
+                uv,
             });
         }
         let template = self.ensure_geo_template(key, geo_vertices, captured_indices);
-        self.push_geo_instance(template, color, transform_index);
+        self.push_geo_instance(template, color, transform_index, uv_rect);
     }
 
     fn record_geo_instance_command(&mut self, start: u32) {
