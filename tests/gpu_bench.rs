@@ -601,6 +601,128 @@ fn geo_uv_subrects_share_template_one_draw() {
     println!("  geo 不同 uv 子矩形：1 模板 / 1 draw，采样各自正确 ✓");
 }
 
+/// **形状扫描**：所有几何模板发射器都必须让 `uv_rect` 精确生效。
+///
+/// 每个形状取"包围盒中心"采样点（归一化 uv = (0.5,0.5)），配 `uv_rect=(0.5,0.5,1,1)`
+/// 应稳定采到 2×2 贴图的右下象限（黄）。覆盖 rect / rounded_rect / ellipse /
+/// triangle / polygon / line_chain —— 其中 line_chain 的顶点会超出点集包围盒。
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn geo_uv_subrect_shape_sweep() {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let gpu = Arc::new(GpuContext::new(&instance));
+    let tex = quad_texture(&gpu);
+    let canvas = OffscreenCanvas::new(&gpu, 64, 64);
+
+    let cases: [(&str, Box<dyn Fn(&mut DrawBatch)>); 6] = [
+        (
+            "rect",
+            Box::new(|b| draw_rectangle(b, Pos::new(16.0, 16.0), 32.0, 32.0, Some(WHITE))),
+        ),
+        (
+            "rounded_rect",
+            Box::new(|b| draw_rounded_rect(b, Pos::new(16.0, 16.0), 32.0, 32.0, 8.0, Some(WHITE))),
+        ),
+        (
+            "ellipse",
+            Box::new(|b| draw_ellipse(b, Pos::new(32.0, 32.0), 16.0, 16.0, Some(WHITE))),
+        ),
+        (
+            "triangle",
+            Box::new(|b| draw_triangle(b, 16.0, 16.0, 48.0, 16.0, 32.0, 48.0, Some(WHITE))),
+        ),
+        (
+            "polygon",
+            Box::new(|b| {
+                draw_polygon(
+                    b,
+                    &[(16.0, 16.0), (48.0, 16.0), (48.0, 48.0), (16.0, 48.0)],
+                    Some(WHITE),
+                )
+            }),
+        ),
+        (
+            "line_chain",
+            Box::new(|b| draw_line_chain(b, &[(16.0, 32.0), (48.0, 32.0)], 12.0, Some(WHITE))),
+        ),
+    ];
+
+    for (name, draw) in cases {
+        let mut b = DrawBatch::new();
+        b.clear_sdf_feather();
+        b.set_texture(Some(&tex));
+        b.set_uv(0.5, 0.5, 1.0, 1.0);
+        draw(&mut b);
+        let stats = b.shape_stats();
+        assert_eq!(stats.geo_instances, 1, "{name}: 应为 1 个 geo 实例");
+        canvas.draw(Some(BLACK), &[&b]);
+        let px = canvas.read_pixels();
+        let (r, g, bl) = rgb_at(&px, 64, 33, 32);
+        assert!(
+            r > 200 && g > 200 && bl < 60,
+            "{name}: 包围盒中心应采到右下（黄），实际 ({r},{g},{bl})"
+        );
+    }
+    println!("  geo uv 子矩形：6 种形状全部采样正确 ✓");
+}
+
+/// **`merge_geo_templates` + 不同 `uv_rect`**：重排后仍应 1 模板 / 1 draw，且各自
+/// 采样正确（uv 是逐实例数据，重排不改变它）。
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn geo_uv_subrects_merge_templates_one_draw() {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let gpu = Arc::new(GpuContext::new(&instance));
+    let tex = quad_texture(&gpu);
+    let canvas = OffscreenCanvas::new(&gpu, 220, 64);
+
+    let mut b = DrawBatch::new();
+    b.clear_sdf_feather();
+    b.merge_geo_templates = true;
+    b.set_texture(Some(&tex));
+    for i in 0..4 {
+        // 交替：左上（红）/ 右下（黄）
+        if i % 2 == 0 {
+            b.set_uv(0.0, 0.0, 0.5, 0.5);
+        } else {
+            b.set_uv(0.5, 0.5, 1.0, 1.0);
+        }
+        draw_rectangle(
+            &mut b,
+            Pos::new(8.0 + i as f32 * 50.0, 8.0),
+            40.0,
+            48.0,
+            Some(WHITE),
+        );
+    }
+
+    canvas.draw(Some(BLACK), &[&b]);
+    let px = canvas.read_pixels();
+    for (i, want_yellow) in [(0usize, false), (1, true), (2, false), (3, true)] {
+        let x = 28 + i * 50;
+        let (r, g, bl) = rgb_at(&px, 220, x, 32);
+        if want_yellow {
+            assert!(
+                r > 200 && g > 200 && bl < 60,
+                "第 {i} 块应采到右下（黄），实际 ({r},{g},{bl})"
+            );
+        } else {
+            assert!(
+                r > 200 && g < 60 && bl < 60,
+                "第 {i} 块应采到左上（红），实际 ({r},{g},{bl})"
+            );
+        }
+    }
+    let dc = canvas.last_draw_calls();
+    assert_eq!(
+        dc, 1,
+        "merge_geo_templates + 不同 uv 仍应 1 个 draw，实际 {dc}"
+    );
+    println!("  merge_geo_templates + 不同 uv：1 draw，4 块采样正确 ✓");
+}
+
 /// **部分弧**（顶点不覆盖 bounds 两端）的 uv 也必须精确。
 ///
 /// 取 0..π/2 扇形 + 横向 0→255 渐变贴图：扇形内部的点按位置线性映射到 uv，
