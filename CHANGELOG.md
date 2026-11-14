@@ -110,6 +110,10 @@
 
 ### Added / 新增
 
+- **`DrawTimings` 拆出三段**：`prepare_secs`（`prepare_frame`：CPU 剔除/合批/实例上传）、
+  `encode_secs`（encoder 创建 + 命令记录 + `finish`，**不再混入 prepare**）、
+  `submit_secs`（`queue.submit`，队列满时会阻塞，是"GPU 是否忙"的直接证据）。
+  另外文档写明 vsync 等待会落在 `acquire_secs` 或 `present_secs`，两者之和才是非计算时间。
 - **弧线描边 `draw_arc` / `Shape::Arc`**：只描给定的角度范围、**不含**圆心到两端的半径
   （对比 `draw_sector_outline` 的描边扇形、`draw_circle_outline` 的整环）。沿弧采样折线，
   默认走折线 SDF 距离场（边缘抗锯齿与圆环一致），`clear_sdf_feather()` 后退化为几何模板；

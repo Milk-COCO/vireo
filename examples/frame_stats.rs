@@ -345,14 +345,16 @@ async fn main() {
         let build_ms = t_build.elapsed().as_secs_f64() * 1000.0;
         let report = win.draw(Color::new(0.05, 0.05, 0.08, 1.0), &[&batch]);
         let acq_ms = report.timings.acquire_secs * 1000.0;
+        let prep_ms = report.timings.prepare_secs * 1000.0;
         let enc_ms = report.timings.encode_secs * 1000.0;
+        let sub_ms = report.timings.submit_secs * 1000.0;
         let pres_ms = report.timings.present_secs * 1000.0;
         let conf_ms = report.timings.configure_secs * 1000.0;
 
         if !quiet {
             eprintln!(
-                "[t] F{} fps={:5.1} ft={:6.2} conf={:5.2} acq={:6.2} build={:5.2} enc={:5.2} pres={:5.2} vsync={} text={}",
-                ctx.tick_count(), ctx.fps(), ft_ms, conf_ms, acq_ms, build_ms, enc_ms, pres_ms,
+                "[t] F{} fps={:5.1} ft={:6.2} conf={:5.2} acq={:6.2} build={:5.2} prep={:5.2} enc={:5.2} sub={:5.2} pres={:5.2} vsync={} text={}",
+                ctx.tick_count(), ctx.fps(), ft_ms, conf_ms, acq_ms, build_ms, prep_ms, enc_ms, sub_ms, pres_ms,
                 if report.vsync_throttled { "Y" } else { "N" },
                 if show_text { "Y" } else { "N" },
             );

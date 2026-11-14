@@ -7,7 +7,7 @@
 
 目标是**稳态 120 fps**：`8.33 ms` 预算里，文字还能装多少。判据是两条曲线：
 
-- **CPU**：`DrawReport::timings.encode_secs`（记录 + prepare + 提交）；
+- **CPU**：`DrawReport::timings.prepare_secs + encode_secs`（合批/上传 + 命令记录）；
 - **GPU**：每帧 `device.poll(Wait)` 后的完整帧时间。
 
 测量方法统一为：目标尺寸画布、空 batch 帧做**同一画布**基线、3 轮取最小值。
@@ -89,7 +89,8 @@
 
 ## 自查流程：先分清 CPU / GPU
 
-1. 看 `report.timings.encode_secs`（CPU）与整帧时间；两者差距大 ⇒ 在等 GPU/vsync。
+1. 看 `report.timings.prepare_secs + encode_secs`（纯 CPU）与整帧时间；差距大 ⇒ 在等 GPU、
+   vsync（`acquire_secs`/`present_secs`），或 `queue.submit` 被队列背压阻塞（`submit_secs`）。
 2. 跑归因用例拿到双列数字：
 
    ```bash
@@ -101,7 +102,7 @@
 
 | 症状 | 先砍这个 | 手段 |
 |---|---|---|
-| CPU 侧高（`encode_secs`） | 条目数与每帧重光栅化 | 拼成长串少 `draw_text`；固定字号 + `prewarm`/`StableText`；`rasterizations` 稳态应为 0 |
+| CPU 侧高（`prepare_secs` + `encode_secs`） | 条目数与每帧重光栅化 | 拼成长串少 `draw_text`；固定字号 + `prewarm`/`StableText`；`rasterizations` 稳态应为 0 |
 | GPU 侧高 | **同屏字形种类**（图集大小） | 少用生僻字/多语言混排；同屏种类 24 000 → 60，24 000 quad 的 GPU 成本 15.5 → 5.7 ms |
 | GPU 侧高、种类也不多 | **overdraw**（文字叠文字） | 别大面积重叠；`text_clip`/`scissor` 裁掉不可见部分；字号别远大于显示尺寸 |
 

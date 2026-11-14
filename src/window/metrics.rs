@@ -164,11 +164,16 @@ pub(crate) fn phys_to_logical(phys: (u32, u32), scale: f64) -> (f64, f64) {
 
 /// 分段耗时（秒），由 [`crate::window::VireoWindow::draw`] 回传。
 ///
-/// 新流程（render thread 独占 surface 帧循环）：
+/// 流程（render thread 独占 surface 帧循环）：
 /// - `configure_secs`：本帧 `surface.configure`（未 configure 时为 0）
 /// - `acquire_secs`：`get_current_texture`（不含此前的尺寸同步与 `surface.configure`）
-/// - `encode_secs`：Renderer 编码 + `queue.submit`
+/// - `prepare_secs`：`prepare_frame`（CPU 剔除/合批/实例上传，**纯 CPU**）
+/// - `encode_secs`：创建 encoder + 记录命令 + `finish`（CPU 录制）
+/// - `submit_secs`：`queue.submit`（队列满时会阻塞，是"GPU 是否忙"的直接证据）
 /// - `present_secs`：`queue.present`
+///
+/// 注意：**vsync 等待**可能出现在 `acquire_secs`（等 swapchain 空位）或
+/// `present_secs`（等上屏），两者之和才代表非计算时间；单段数值不要跨场景比较。
 #[derive(Clone, Copy, Debug, Default)]
 pub struct DrawTimings {
     /// `surface.configure` 同步耗时；本帧未 configure 时为 0。
@@ -176,8 +181,12 @@ pub struct DrawTimings {
     /// `get_current_texture`：可能阻塞等待 swapchain 空位；不含尺寸同步与
     /// `surface.configure`，后两者发生在此计时区间之前。
     pub acquire_secs: f64,
-    /// 编码 + `queue.submit`（不含 present）。
+    /// `prepare_frame`：CPU 剔除 + 合批 + 实例/渐变等 `write_buffer` 上传。
+    pub prepare_secs: f64,
+    /// 创建 encoder + 记录全部 pass（含自定义回调）+ `finish`；不含 `prepare_frame`。
     pub encode_secs: f64,
+    /// `queue.submit`：队列满时阻塞；**不含** present。
+    pub submit_secs: f64,
     /// `queue.present`（不含 GPU 执行）。
     pub present_secs: f64,
 }

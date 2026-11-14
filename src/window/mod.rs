@@ -1415,16 +1415,20 @@ impl VireoWindow {
         target.set_depth_stencil(ds);
         target.set_aa((*self.aa.lock()).into());
         let batch_refs: Vec<&DrawBatch> = batches.to_vec();
-        let t2 = std::time::Instant::now();
         let mut encoder = self
             .gpu
             .device
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("vireo frame encoder"),
             });
-        {
+        // prepare（纯 CPU：剔除/合批/上传）与 encode（录制）分开计时：前者是"我花了多少
+        // CPU"，后者是"录制多久"，两者混在一起时无法归因（见 issue 记录）。
+        let (prepare_secs, t_encode) = {
             let renderer = self.renderer.lock();
+            let t_prepare = std::time::Instant::now();
             let frame = renderer.prepare_frame(&target, &clear_colors, &batch_refs);
+            let prepare_secs = t_prepare.elapsed().as_secs_f64();
+            let t_encode = std::time::Instant::now();
             match encode {
                 Some(cb) => cb(&frame, &mut encoder),
                 None => {
@@ -1434,13 +1438,17 @@ impl VireoWindow {
                     }
                 }
             }
-        }
+            (prepare_secs, t_encode)
+        };
         if let Some(cb) = extra_passes {
             cb(&mut encoder, &target);
         }
+        let command_buffer = encoder.finish();
+        let encode_secs = t_encode.elapsed().as_secs_f64();
         // 5) submit
-        self.gpu.queue.submit([encoder.finish()]);
-        let encode_secs = t2.elapsed().as_secs_f64();
+        let t_submit = std::time::Instant::now();
+        self.gpu.queue.submit([command_buffer]);
+        let submit_secs = t_submit.elapsed().as_secs_f64();
 
         // 6) present
         // Wayland 需要 present 前通知合成器（调度 frame callback）；其余平台 no-op。
@@ -1464,7 +1472,9 @@ impl VireoWindow {
             timings: DrawTimings {
                 configure_secs,
                 acquire_secs,
+                prepare_secs,
                 encode_secs,
+                submit_secs,
                 present_secs,
             },
         }
