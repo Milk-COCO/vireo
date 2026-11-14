@@ -350,11 +350,16 @@ async fn main() {
         let sub_ms = report.timings.submit_secs * 1000.0;
         let pres_ms = report.timings.present_secs * 1000.0;
         let conf_ms = report.timings.configure_secs * 1000.0;
+        let gpu_ms = report
+            .timings
+            .gpu_secs
+            .map(|s| format!("{:5.2}", s * 1000.0))
+            .unwrap_or_else(|| "  n/a".to_string());
 
         if !quiet {
             eprintln!(
-                "[t] F{} fps={:5.1} ft={:6.2} conf={:5.2} acq={:6.2} build={:5.2} prep={:5.2} enc={:5.2} sub={:5.2} pres={:5.2} vsync={} text={}",
-                ctx.tick_count(), ctx.fps(), ft_ms, conf_ms, acq_ms, build_ms, prep_ms, enc_ms, sub_ms, pres_ms,
+                "[t] F{} fps={:5.1} ft={:6.2} conf={:5.2} acq={:6.2} build={:5.2} prep={:5.2} enc={:5.2} sub={:5.2} pres={:5.2} gpu={} vsync={} text={}",
+                ctx.tick_count(), ctx.fps(), ft_ms, conf_ms, acq_ms, build_ms, prep_ms, enc_ms, sub_ms, pres_ms, gpu_ms,
                 if report.vsync_throttled { "Y" } else { "N" },
                 if show_text { "Y" } else { "N" },
             );

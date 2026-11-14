@@ -189,6 +189,14 @@ pub struct DrawTimings {
     pub submit_secs: f64,
     /// `queue.present`（不含 GPU 执行）。
     pub present_secs: f64,
+    /// **GPU 执行时间**：`TIMESTAMP_QUERY` 量到的本帧命令执行时长（秒）。
+    ///
+    /// - 采样**滞后 1–2 帧**：读回不阻塞（`PollType::Poll`），所以这里是最新一个已完成
+    ///   样本，不是本帧的实时值；
+    /// - 后端不支持时间戳查询、或样本尚未读回时为 `None`
+    ///   （可用 [`crate::gpu::GpuContext::gpu_timings_supported`] 区分"不支持"）；
+    /// - 与 `submit_secs` 的区别：那个是"CPU 等队列"，这个是"GPU 真正跑了多久"。
+    pub gpu_secs: Option<f64>,
 }
 
 /// 一次 [`crate::window::VireoWindow::draw`] 的结果。

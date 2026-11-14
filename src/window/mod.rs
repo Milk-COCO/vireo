@@ -1421,6 +1421,10 @@ impl VireoWindow {
             .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                 label: Some("vireo frame encoder"),
             });
+        // GPU 时间戳：先收上一个样本（非阻塞），再在本帧 encoder 首尾各写一次。
+        let mut gpu_timer = self.gpu.gpu_timer.lock().unwrap();
+        gpu_timer.poll(&self.gpu.device);
+        gpu_timer.begin(&mut encoder);
         // prepare（纯 CPU：剔除/合批/上传）与 encode（录制）分开计时：前者是"我花了多少
         // CPU"，后者是"录制多久"，两者混在一起时无法归因（见 issue 记录）。
         let (prepare_secs, t_encode) = {
@@ -1443,6 +1447,9 @@ impl VireoWindow {
         if let Some(cb) = extra_passes {
             cb(&mut encoder, &target);
         }
+        gpu_timer.end(&mut encoder);
+        let gpu_secs = gpu_timer.last();
+        drop(gpu_timer);
         let command_buffer = encoder.finish();
         let encode_secs = t_encode.elapsed().as_secs_f64();
         // 5) submit
@@ -1476,6 +1483,7 @@ impl VireoWindow {
                 encode_secs,
                 submit_secs,
                 present_secs,
+                gpu_secs,
             },
         }
     }

@@ -4,6 +4,8 @@ mod pipeline;
 pub(crate) use pipeline::*;
 pub use pipeline::{ShapeVertexLayout, VIREO_TARGET_SHAPE, VIREO_TARGET_TEXT};
 
+pub(crate) mod gpu_timer;
+
 use std::sync::{Arc, Mutex};
 
 use rustc_hash::FxHashMap;
@@ -50,6 +52,8 @@ pub struct GpuContext {
     /// device 对 surface_format 支持的 MSAA sample_count 列表（升序，如 [1, 2, 4]）。
     /// 在 GpuContext::new 末尾由 device.get_texture_format_features 查询得到。
     supported_sample_counts: Vec<u32>,
+    /// GPU 时间戳采样器（[`crate::window::DrawTimings::gpu_secs`] 的数据源）。
+    pub(crate) gpu_timer: Mutex<gpu_timer::GpuTimer>,
     pipelines: Mutex<FxHashMap<(u32, wgpu::BlendState), wgpu::RenderPipeline>>,
     /// 内置管线的公共布局（camera / texture / storage 三组），所有内置管线共享一份。
     pub(crate) engine_pipeline_layout: wgpu::PipelineLayout,
@@ -410,6 +414,14 @@ impl GpuContext {
         {
             required_features |= wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES;
         }
+        // 时间戳查询（`DrawTimings::gpu_secs` 的来源）：两个 feature 必须一起请求。
+        // 后端不支持时不请求，`GpuTimer` 会退化成 no-op（`gpu_secs` 恒为 None）。
+        let timestamp_features =
+            wgpu::Features::TIMESTAMP_QUERY | wgpu::Features::TIMESTAMP_QUERY_INSIDE_ENCODERS;
+        let timestamps_supported = adapter.features().contains(timestamp_features);
+        if timestamps_supported {
+            required_features |= timestamp_features;
+        }
 
         // limits 直接取 adapter 值：请求值与允许值逐位相等则任何方向的校验都过。
         // 桌面 adapter 值只大不小（与旧 `Limits::default()` 实测行为一致）；
@@ -448,6 +460,7 @@ impl GpuContext {
             wgpu::TextureFormat::Rgba8UnormSrgb,
             ColorMode::Accurate,
             device_lost,
+            timestamps_supported,
         )
     }
 
@@ -458,6 +471,7 @@ impl GpuContext {
         surface_format: wgpu::TextureFormat,
         color_mode: ColorMode,
         device_lost: Arc<std::sync::atomic::AtomicBool>,
+        timestamps_supported: bool,
     ) -> Self {
         let camera_bind_group_layout =
             device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -900,6 +914,9 @@ impl GpuContext {
             }
         }
 
+        // 时间戳采样器必须在 device/queue 被 move 进结构体之前建好。
+        let gpu_timer = gpu_timer::GpuTimer::new(&device, &queue, timestamps_supported);
+
         Self {
             device,
             queue,
@@ -926,6 +943,7 @@ impl GpuContext {
             text_system,
             adapter,
             supported_sample_counts,
+            gpu_timer: Mutex::new(gpu_timer),
             pipelines: Mutex::new(pipelines),
             engine_pipeline_layout,
             shader,
@@ -1099,7 +1117,6 @@ impl GpuContext {
     }
 
     /// 文字系统入口（字体、排版缓存、字形缓存、图集统计、度量、句柄、预热）。
-    ///
     /// `GpuContext` 上**不再**保留文字方法的转发 —— 一律从这里调，
     /// 例如 `gpu.text().measure(..)` / `gpu.text().stable(..)`。
     pub fn text(&self) -> &TextSystem {
@@ -1120,6 +1137,13 @@ impl GpuContext {
     /// 当前生效的 surface 格式（首次建窗同步前为默认 `Rgba8UnormSrgb`）。
     pub fn surface_format(&self) -> wgpu::TextureFormat {
         *self.surface_format.lock().unwrap()
+    }
+
+    /// 本设备是否支持 GPU 时间戳查询（`DrawTimings::gpu_secs` 的数据源）。
+    ///
+    /// `false` 时 `gpu_secs` 恒为 `None`（后端无 `TIMESTAMP_QUERY` 能力，例如部分 GL）。
+    pub fn gpu_timings_supported(&self) -> bool {
+        self.gpu_timer.lock().unwrap().supported()
     }
 
     /// 首次建窗时把真实 surface 格式同步进来（macOS Metal 为 Bgra8UnormSrgb）。

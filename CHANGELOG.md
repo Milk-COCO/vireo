@@ -110,6 +110,11 @@
 
 ### Added / 新增
 
+- **GPU 执行时间的实测口径**：`DrawTimings::gpu_secs`（`Option<f64>`）用
+  `TIMESTAMP_QUERY` 量本帧命令在 GPU 上的执行时长，配合 `submit_secs` 可区分
+  "CPU 在等队列" 与 "GPU 真的忙"。读数滞后 1–2 帧（非阻塞 `PollType::Poll` 读回），
+  不支持时间戳查询的后端恒为 `None`（用 `GpuContext::gpu_timings_supported()` 区分）。
+  设备只在适配器支持时才请求 `TIMESTAMP_QUERY | TIMESTAMP_QUERY_INSIDE_ENCODERS`。
 - **`DrawTimings` 拆出三段**：`prepare_secs`（`prepare_frame`：CPU 剔除/合批/实例上传）、
   `encode_secs`（encoder 创建 + 命令记录 + `finish`，**不再混入 prepare**）、
   `submit_secs`（`queue.submit`，队列满时会阻塞，是"GPU 是否忙"的直接证据）。
