@@ -10721,3 +10721,114 @@ fn line_chain_degenerate_does_not_recurse() {
     assert_eq!(lit, 0, "退化折线不该画出任何东西（实际 {lit} 个像素）");
     println!("  退化折线：直接丢弃、不递归、不崩溃 ✓");
 }
+
+/// 回归：一个矩形上 `in.uv` 必须是 0..1、`in.local_pos` 必须是形状局部像素
+/// （爆炸/扭曲材质的归一化依赖这个契约；曾怀疑 DPI 下 uv 被缩放，实测不是）。
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn probe_rect_uv_semantics() {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let gpu = Arc::new(GpuContext::new(&instance));
+    let canvas = OffscreenCanvas::new(&gpu, 200, 100);
+    let px_of = |canvas: &OffscreenCanvas| canvas.read_pixels();
+
+    let probe = |wgsl: &str| -> Vec<u8> {
+        let mat = gpu.create_material(wgsl).expect("probe material");
+        let mut b = DrawBatch::new();
+        b.set_custom_material(Some(mat));
+        draw_rectangle(&mut b, Pos::new(0.0, 0.0), 200.0, 100.0, Some(WHITE));
+        canvas.draw(Some(BLACK), &[&b]);
+        px_of(&canvas)
+    };
+    let sample = |px: &[u8], x: u32, y: u32| {
+        let i = ((y * 200 + x) * 4) as usize;
+        (px[i], px[i + 1], px[i + 2])
+    };
+
+    let uv = probe(
+        "fn material_main(in: MaterialInput) -> vec4<f32> { return vec4<f32>(in.uv.x, in.uv.y, 0.0, 1.0); }",
+    );
+    println!(
+        "[probe] uv: TL={:?} TR={:?} BL={:?} BR={:?} mid={:?}",
+        sample(&uv, 2, 2),
+        sample(&uv, 197, 2),
+        sample(&uv, 2, 97),
+        sample(&uv, 197, 97),
+        sample(&uv, 100, 50),
+    );
+
+    let lp = probe(
+        "fn material_main(in: MaterialInput) -> vec4<f32> { return vec4<f32>(in.local_pos.x / 200.0, in.local_pos.y / 100.0, 0.0, 1.0); }",
+    );
+    println!(
+        "[probe] local_pos/200x100: TL={:?} TR={:?} BL={:?} BR={:?} mid={:?}",
+        sample(&lp, 2, 2),
+        sample(&lp, 197, 2),
+        sample(&lp, 2, 97),
+        sample(&lp, 197, 97),
+        sample(&lp, 100, 50),
+    );
+
+    // 左上角 ≈ 0、右下角 ≈ 1、中心 ≈ 0.5（sRGB 编码后分别 ≈ 0 / 255 / 188）
+    for (name, px) in [("uv", &uv), ("local_pos", &lp)] {
+        let (tl_r, tl_g, _) = sample(px, 2, 2);
+        let (br_r, br_g, _) = sample(px, 197, 97);
+        let (mid_r, mid_g, _) = sample(px, 100, 50);
+        assert!(
+            tl_r < 40 && tl_g < 60,
+            "{name}: 左上应 ≈ 0，实际 ({tl_r},{tl_g})"
+        );
+        assert!(
+            br_r > 240 && br_g > 240,
+            "{name}: 右下应 ≈ 1，实际 ({br_r},{br_g})"
+        );
+        assert!(
+            (mid_r as i32 - 188).abs() < 12 && (mid_g as i32 - 188).abs() < 12,
+            "{name}: 中心应 ≈ 0.5，实际 ({mid_r},{mid_g})"
+        );
+    }
+    println!("  uv/local_pos 在矩形上都是 0..1 归一化 ✓");
+}
+
+/// 回归：自定义材质 + 自定义混合状态必须同时生效。
+/// （爆炸的"白色巨块"现象曾指向：带 additive 混合时材质被丢掉、退回默认白材质。）
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn probe_material_with_additive_blend() {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let gpu = Arc::new(GpuContext::new(&instance));
+    let canvas = OffscreenCanvas::new(&gpu, 120, 80);
+    let mat = gpu
+        .create_material(
+            "fn material_main(in: MaterialInput) -> vec4<f32> { return vec4<f32>(1.0, 0.0, 0.0, 1.0); }",
+        )
+        .expect("red material");
+
+    let mut b = DrawBatch::new();
+    b.set_custom_material(Some(mat));
+    b.set_blend_state(wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    });
+    draw_rectangle(&mut b, Pos::new(10.0, 10.0), 100.0, 60.0, Some(WHITE));
+    canvas.draw(Some(BLACK), &[&b]);
+
+    let px = canvas.read_pixels();
+    let i = ((40 * 120 + 60) * 4) as usize;
+    let (r, g, bl) = (px[i], px[i + 1], px[i + 2]);
+    println!("[probe] material+additive center = ({r},{g},{bl})");
+    assert!(
+        r > 200 && g < 60 && bl < 60,
+        "材质应输出纯红；实际 ({r},{g},{bl}) —— 白说明材质被丢掉"
+    );
+}

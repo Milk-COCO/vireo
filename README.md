@@ -147,13 +147,14 @@ async fn main(app: App) {
 | example | 看什么 |
 |---|---|
 | `ez` | 官方 quickstart（上面那段代码） |
+| `ui_kit` | 迷你即时模式 UI（两页）：仪表盘 + 设置页（管道/壁厚/高度三件到位才出现「天哪，太棒了！」） |
 | `text_hud` | 中文 HUD / 分段文本 |
 | `shapes` | 16 种形状与描边 |
 | `custom_material` | 自定义 WGSL 材质 |
 | `mrt` | 一次提交写多张颜色附件 |
 | `bench` | 压测 + draw call 统计 |
 
-完整清单（75 个，按主题分类）见
+完整清单（76 个，按主题分类）见
 [`docs/EXAMPLES.md`](https://github.com/Milk-COCO/vireo/blob/master/docs/EXAMPLES.md)。
 
 ## 深入阅读
