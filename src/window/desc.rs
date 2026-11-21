@@ -214,6 +214,37 @@ pub struct WindowDesc {
     ///   所以 Android 上 `preparable` 基本等于「不做任何事」。
     ///   真正的消除闪烁手段是 manifest/theme 配好（见 `examples/android/`）。
     pub preparable: bool,
+    /// 窗口透明：client 区域的 alpha 参与桌面合成。默认 `false`。
+    ///
+    /// - 建窗时决定 surface 的合成模式（见 `composite_alpha_mode`）：透明窗口优先
+    ///   [`wgpu::CompositeAlphaMode::PreMultiplied`]，不支持时依次退到后乘 / 继承模式。
+    /// - **清屏色要传预乘值**：`win.draw(Color::new(r * a, g * a, b * a, a), ..)`，
+    ///   否则半透明区域会偏亮（[`Color::premultiplied`] 就是做这件事的）。
+    /// - 运行时 `VireoWindow::set_transparent` 只切平台窗口标志，surface 的 alpha
+    ///   模式在创建时已确定 —— 要可靠的半透明，请在 `WindowDesc` 里就设 `true`。
+    ///
+    /// ## Windows：DX12 需要 DirectComposition
+    ///
+    /// 普通 HWND 的 DX12 surface 在 wgpu 里只提供 `Opaque`，DWM 会忽略 alpha。要拿
+    /// 逐像素透明，走 DX12 的组合交换链（wgpu 自带，内部建 DComp visual）：
+    ///
+    /// ```ignore
+    /// #[vireo::main(descriptor = {
+    ///     let mut d = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+    ///     d.backends = wgpu::Backends::DX12;
+    ///     d.backend_options.dx12.presentation_system =
+    ///         wgpu::Dx12SwapchainKind::DxgiFromVisual;
+    ///     d
+    /// })]
+    /// ```
+    ///
+    /// 等价的环境变量是 `WGPU_DX12_PRESENTATION_SYSTEM=visual`（必须同时选中 DX12 后端）。
+    /// 该路径下 surface 会提供 `PreMultiplied`，透明正常合成；代价是 **RenderDoc 抓不到帧**。
+    /// Vulkan 是否支持取决于驱动的 `VkSurfaceCapabilitiesKHR.supportedCompositeAlpha`。
+    ///
+    /// ## Platform-specific
+    /// - 运行期切换：X11 仅构建期可设；Web / iOS / Android 不支持。
+    /// - Windows 上自绘阴影/圆角请配合 SDF（见 `platform::windows` 模块文档）。
     pub transparent: bool,
     /// 窗口边框样式（标题栏 + resize 边框的组合语义）。默认 [`FrameStyle::Normal`]。
     ///
@@ -420,6 +451,7 @@ impl WindowDesc {
         self
     }
 
+    /// 窗口透明，见同名字段文档（合成 alpha 模式、预乘清屏色与平台差异）。
     pub fn transparent(mut self, transparent: bool) -> Self {
         self.transparent = transparent;
         self

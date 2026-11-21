@@ -723,7 +723,12 @@ async fn main() {
         hint(&mut b, 16.0, hy + 54.0, "本平台无额外专属属性");
         hint(&mut b, 16.0, hy + 72.0, "渲染/性能(AA/present/latency/cap)→ frame_stats · resize 策略/follow → window_resize/layout_follow · IME → input_ime · 自定义光标 → window_create");
 
-        win.draw(Color::new(0.07, 0.08, 0.12, if transparent { 0.55 } else { 1.0 }), &[&b]);
+        // 透明窗口的 surface 按预乘 alpha 合成 → 清屏色必须是预乘值
+        let clear_a = if transparent { 0.55 } else { 1.0 };
+        win.draw(
+            Color::new(0.07 * clear_a, 0.08 * clear_a, 0.12 * clear_a, clear_a),
+            &[&b],
+        );
         true
     }).await.unwrap();
 }

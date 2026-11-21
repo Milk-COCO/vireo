@@ -117,6 +117,7 @@
 | `input_touch` | 触摸两种读法：`on_touch` 事件流 + `win.touches()` 轮询 |
 | `input_ime` | IME 输入法 + 文件拖放 |
 | `resource_io` | 文件三件套：随包资源（只读）+ 存档 / 缓存 / 用户可见目录 |
+| `transparent` | 透明窗口：预乘清屏色 + SDF 自绘玻璃卡片 + 无边框拖动 + 点击穿透 + 整窗不透明度；Windows 走 DX12 组合交换链（`WGPU_DX12_PRESENTATION_SYSTEM=visual`），后端不支持合成 alpha 时打 warn |
 
 ## 界面示例
 

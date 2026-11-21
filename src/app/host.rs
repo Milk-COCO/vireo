@@ -17,6 +17,33 @@ use crate::platform::windows::win_hwnd;
 use crate::render::Renderer;
 use crate::window::{CloseSource, FrameStyle, WindowDesc, WinitEvent};
 
+/// 透明窗口该用的 surface 合成 alpha 模式。
+///
+/// vireo 的形状/文字统一用 `SrcAlpha / OneMinusSrcAlpha` 混合，清屏色按预乘值给出，
+/// 所以 framebuffer 里存的是**预乘 alpha** —— 对应 [`wgpu::CompositeAlphaMode::PreMultiplied`]。
+/// 只有在后端不提供预乘模式时才退到 `PostMultiplied`（合成器会再乘一次 alpha，
+/// 半透明区域会偏暗；这是近似，不是等价）。
+///
+/// 不透明的窗口一律 `Auto`：alpha 通道不参与合成，选什么都不该改变行为。
+fn composite_alpha_mode(
+    transparent: bool,
+    supported: &[wgpu::CompositeAlphaMode],
+) -> wgpu::CompositeAlphaMode {
+    use wgpu::CompositeAlphaMode as A;
+    if !transparent {
+        return A::Auto;
+    }
+    if supported.contains(&A::PreMultiplied) {
+        A::PreMultiplied
+    } else if supported.contains(&A::PostMultiplied) {
+        A::PostMultiplied
+    } else if supported.contains(&A::Inherit) {
+        A::Inherit
+    } else {
+        A::Auto
+    }
+}
+
 /// `window_callbacks` 槽位上限 —— 只防「无效 WindowIndex 撑爆内存」这一种情况。
 ///
 /// handle 来自 `App::next_handle` 单调分配，正常运行期窗口数远小于此。
@@ -373,23 +400,29 @@ impl Runner {
         );
 
         let caps = surface.get_capabilities(&self.gpu.adapter);
-        let alpha_mode = if desc.transparent {
-            if caps
-                .alpha_modes
-                .contains(&wgpu::CompositeAlphaMode::PostMultiplied)
-            {
-                wgpu::CompositeAlphaMode::PostMultiplied
-            } else if caps
-                .alpha_modes
-                .contains(&wgpu::CompositeAlphaMode::PreMultiplied)
-            {
-                wgpu::CompositeAlphaMode::PreMultiplied
+        let alpha_mode = composite_alpha_mode(desc.transparent, &caps.alpha_modes);
+        if desc.transparent
+            && !matches!(
+                alpha_mode,
+                wgpu::CompositeAlphaMode::PreMultiplied | wgpu::CompositeAlphaMode::PostMultiplied
+            )
+        {
+            // 没有预乘/后乘合成模式：透明可能整块失效（退回不透明）。静默失败最难查。
+            let hint = if self.gpu.adapter.get_info().backend == wgpu::Backend::Dx12 {
+                " DX12 can use a DirectComposition swapchain instead: set \
+                 WGPU_DX12_PRESENTATION_SYSTEM=visual (or Dx12SwapchainKind::DxgiFromVisual), \
+                 which does support premultiplied alpha."
             } else {
-                wgpu::CompositeAlphaMode::Auto
-            }
-        } else {
-            wgpu::CompositeAlphaMode::Auto
-        };
+                ""
+            };
+            ::log::warn!(
+                "transparent window requested, but the {:?} surface only offers {:?}; \
+                 using {:?}, so compositing may stay opaque.{hint}",
+                self.gpu.adapter.get_info().backend,
+                caps.alpha_modes,
+                alpha_mode
+            );
+        }
         let fmt = if caps.formats.contains(&self.gpu.surface_format()) {
             self.gpu.surface_format()
         } else {
@@ -1221,5 +1254,54 @@ mod exit_hook_tests {
     #[test]
     fn empty_table_is_noop() {
         fire_exit_hooks(Vec::new(), ExitReason::AllWindowsClosed);
+    }
+}
+
+#[cfg(test)]
+mod composite_alpha_tests {
+    use super::composite_alpha_mode;
+    use wgpu::CompositeAlphaMode as A;
+
+    /// 引擎产物是预乘 alpha → 后端支持时必须选 `PreMultiplied`。
+    /// 之前优先 `PostMultiplied`，合成器会再乘一次 alpha，半透明会偏暗。
+    #[test]
+    fn prefers_pre_multiplied_when_transparent() {
+        assert_eq!(
+            composite_alpha_mode(true, &[A::Auto, A::PostMultiplied, A::PreMultiplied]),
+            A::PreMultiplied
+        );
+    }
+
+    /// 后端只给 `PostMultiplied` 时退到它（近似：偏暗），但不能退成 `Opaque`。
+    #[test]
+    fn falls_back_to_post_multiplied() {
+        assert_eq!(
+            composite_alpha_mode(true, &[A::Auto, A::PostMultiplied]),
+            A::PostMultiplied
+        );
+    }
+
+    /// 只有 `Inherit` 时退到它：让平台 WSI 决定合成方式（X11/Wayland 上常见）。
+    #[test]
+    fn falls_back_to_inherit() {
+        assert_eq!(
+            composite_alpha_mode(true, &[A::Opaque, A::Inherit]),
+            A::Inherit
+        );
+    }
+
+    /// 连 `PostMultiplied` 都没有 → `Auto`，由 wgpu 决定（通常退化成不透明）。
+    #[test]
+    fn falls_back_to_auto() {
+        assert_eq!(composite_alpha_mode(true, &[A::Auto, A::Opaque]), A::Auto);
+    }
+
+    /// 不透明窗口不关心 alpha 列表：永远 `Auto`。
+    #[test]
+    fn opaque_window_is_auto() {
+        assert_eq!(
+            composite_alpha_mode(false, &[A::Auto, A::PreMultiplied, A::PostMultiplied]),
+            A::Auto
+        );
     }
 }

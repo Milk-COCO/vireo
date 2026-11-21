@@ -161,13 +161,14 @@ A copyable project template (NDK, gradle, 16 KB page-size compliance, JNI wiring
 |---|---|
 | `ez` | official quickstart (the code above) |
 | `ui_kit` | mini immediate-mode UI (two pages): dashboard + settings page whose "oh my god, amazing!" button only appears once pipe/wall/height line up |
+| `transparent` | transparent window + glass card (premultiplied clear color, frameless drag, click-through) |
 | `text_hud` | Chinese HUD / split text parts |
 | `shapes` | 16 shapes with fill and outline |
 | `custom_material` | custom WGSL material |
 | `mrt` | several color attachments in one submission |
 | `bench` | stress test + draw-call stats |
 
-Full list (76 examples, grouped by topic):
+Full list (77 examples, grouped by topic):
 [`docs/EXAMPLES.md`](https://github.com/Milk-COCO/vireo/blob/master/docs/EXAMPLES.md) (Chinese).
 
 ## Further reading
