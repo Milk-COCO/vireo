@@ -123,7 +123,11 @@ Details, verification depth and known issues (emulator compatibility, font sourc
 - **Particles**: `ParticlePool` + a single push, positions integrated analytically in the VS —
   tens of thousands of particles without per-frame CPU writes.
 - **Textures**: file / bytes / RGBA sources, `UvRect` sub-regions, Repeat / Clamp sampling —
-  atlases, nine-slices and procedural textures without writing your own shader.
+  atlases, nine-slices and procedural textures without writing your own shader. **Filtering and
+  mipmaps are explicit per texture**: `SamplerOptions` (Nearest / trilinear / anisotropy / LOD
+  clamps), `MipmapPolicy::Box` (linear-light + alpha-premultiplied generation),
+  `from_rgba_mips` for caller-supplied chains, `decode_*` for custom algorithms — see
+  [textures & sampling](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/texture.md).
 - **On-demand rendering & throttling**: skip the frame entirely when nothing changed (0 present/s
   while idle); all four throttling layers can be disabled individually — see
   [throttling](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/throttling.md).
@@ -168,7 +172,7 @@ A copyable project template (NDK, gradle, 16 KB page-size compliance, JNI wiring
 | `mrt` | several color attachments in one submission |
 | `bench` | stress test + draw-call stats |
 
-Full list (77 examples, grouped by topic):
+Full list (78 examples, grouped by topic):
 [`docs/EXAMPLES.md`](https://github.com/Milk-COCO/vireo/blob/master/docs/EXAMPLES.md) (Chinese).
 
 ## Further reading
@@ -178,6 +182,9 @@ Full list (77 examples, grouped by topic):
   bind groups.
 - [Frame rate, vsync and throttling](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/throttling.md)
   — what the four throttling layers are, how to disable them, what you must take over afterwards.
+- [Textures & sampling](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/texture.md)
+  — default sampling, mip chains (`MipmapPolicy` / per-level upload / custom algorithms),
+  `SamplerOptions` recipes, costs and known limitations.
 - [Close interception and exit hooks](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/lifecycle.md)
   — veto a close with `on_close_requested`; `on_exit` / `on_exit_render` for teardown.
 - [Gradients](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/gradient.md)

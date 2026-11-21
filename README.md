@@ -114,7 +114,11 @@ async fn main(app: App) {
 - **多窗口 + 离屏**：`OffscreenCanvas` 与窗口对称，`read_pixels()` 可回读（截图 / 回归测试）。
 - **粒子**：`ParticlePool` + 一次推送，位置在 VS 里解析积分 —— 万级粒子不用每帧回写。
 - **贴图**：文件 / 字节 / RGBA 三种来源，`UvRect` 子区域、Repeat / Clamp 采样模式 ——
-  图集、九宫格、程序化纹理都不用自己写 shader。
+  图集、九宫格、程序化纹理都不用自己写 shader。**过滤与 mip 按纹理显式指定**：
+  `SamplerOptions`（Nearest / 三线性 / 各向异性 / LOD 钳制）、`MipmapPolicy::Box`
+  （线性光强 + alpha 预乘生成）、`from_rgba_mips` 逐级上传、`decode_*` 给自定义算法，
+  见
+  [纹理与采样](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/texture.md)。
 - **按需出帧与节流**：没变化就不画（空闲 0 present/s），四层节流可逐层关，见
   [帧率与限流](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/throttling.md)。
 - **渐变**：矩形 / 圆角 / 圆 / 线段 / 折线 / 多边形……一个机制全覆盖（轴向或沿走向），
@@ -155,7 +159,7 @@ async fn main(app: App) {
 | `mrt` | 一次提交写多张颜色附件 |
 | `bench` | 压测 + draw call 统计 |
 
-完整清单（77 个，按主题分类）见
+完整清单（78 个，按主题分类）见
 [`docs/EXAMPLES.md`](https://github.com/Milk-COCO/vireo/blob/master/docs/EXAMPLES.md)。
 
 ## 深入阅读
@@ -166,6 +170,9 @@ async fn main(app: App) {
   —— `material_main` 契约、`MaterialInput` 字段、4-group 布局、MRT 多输出、自管 bind group。
 - [帧率、垂直同步与限流](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/throttling.md)
   —— 四层节流分别是什么、怎么关、关掉之后必须自己接管什么、按需出帧与常见误解。
+- [纹理与采样](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/texture.md)
+  —— 默认采样策略、mip 链（`MipmapPolicy` / 逐级上传 / 自定义算法）、`SamplerOptions`
+  配方、成本与已知限制。
 - [关窗拦截与退出收尾](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/lifecycle.md)
   —— `on_close_requested` 否决关窗，`on_exit` / `on_exit_render` 做收尾，四条退出路径各自覆盖到什么。
 - [渐变](https://github.com/Milk-COCO/vireo/blob/master/docs/reference/gradient.md)

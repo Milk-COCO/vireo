@@ -804,8 +804,20 @@ impl App {
     /// 失败返回 [`VireoError`]（读不到 / 解码失败）。要"失败也能画"（装饰贴图）用
     /// [`load_texture_or_placeholder`](Self::load_texture_or_placeholder)。
     pub fn load_texture(&self, src: crate::asset::Source<'_>) -> Result<Arc<Texture>, VireoError> {
+        self.load_texture_with_options(src, &crate::texture::TextureOptions::default())
+    }
+
+    /// 加载贴图，并按 `opts.mipmaps` 生成 mip 链。
+    ///
+    /// mip 在 CPU 侧、上传前生成（见 [`MipmapPolicy`](crate::texture::MipmapPolicy)），
+    /// 不产生额外 GPU 提交；失败语义与 [`load_texture`](Self::load_texture) 一致。
+    pub fn load_texture_with_options(
+        &self,
+        src: crate::asset::Source<'_>,
+        opts: &crate::texture::TextureOptions,
+    ) -> Result<Arc<Texture>, VireoError> {
         let bytes = src.read()?;
-        let tex = Texture::from_bytes(&bytes, &self.gpu)?;
+        let tex = Texture::from_bytes_with_options(&bytes, &self.gpu, opts)?;
         Ok(Arc::new(tex))
     }
 
@@ -815,7 +827,19 @@ impl App {
     /// 需要程序化处理失败用 [`load_texture`](Self::load_texture) 或
     /// [`Source::read`](crate::asset::Source::read) 自查。
     pub fn load_texture_or_placeholder(&self, src: crate::asset::Source<'_>) -> Arc<Texture> {
-        match self.load_texture(src) {
+        self.load_texture_or_placeholder_with_options(
+            src,
+            &crate::texture::TextureOptions::default(),
+        )
+    }
+
+    /// 同 [`load_texture_or_placeholder`](Self::load_texture_or_placeholder)，带 mip 选项。
+    pub fn load_texture_or_placeholder_with_options(
+        &self,
+        src: crate::asset::Source<'_>,
+        opts: &crate::texture::TextureOptions,
+    ) -> Arc<Texture> {
+        match self.load_texture_with_options(src, opts) {
             Ok(tex) => tex,
             Err(e) => {
                 log::error!("App::load_texture_or_placeholder: {e}");

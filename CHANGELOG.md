@@ -110,6 +110,24 @@
 
 ### Added / 新增
 
+- **纹理过滤与 mip 链（显式策略，不做资源托管）**：
+  - `SamplerOptions`（`filter` / `mipmap_filter` / `address` / `anisotropy` /
+    `lod_min_clamp` / `lod_max_clamp`）+ 预设 `DEFAULT` / `TRILINEAR` / `PIXEL_ART`，
+    经 `Texture::set_sampler` / `with_sampler` 逐纹理生效；`set_address_mode` 退化为
+    `address` 单项糖。采样器缓存键从 `AddressMode` 扩成整套选项（f32 按位比较），
+    `DEFAULT` 仍短路复用内部默认采样器。
+  - `MipmapPolicy { None, Box }`：`Box` 在**线性光强 + alpha 预乘**空间做块平均
+    （sRGB→线性→`rgb*=a`→块平均→`rgb/=a`→sRGB），`TextureOptions { mipmaps }` 接入
+    `from_{rgba,bytes,file}_with_options` 与 `App::load_texture_with_options` /
+    `load_texture_or_placeholder_with_options`；默认 `None` 与之前逐位一致。
+  - `Texture::from_rgba_mips(w, h, &[&[u8]], gpu)` 让调用方直接给整条链（引擎只校验
+    尺寸/长度并逐级上传）；`Texture::decode_file` / `decode_bytes` → `DecodedImage`
+    给自定义算法（`Texture::wrap` 的外部纹理路径仍可用）。
+  - `Texture::mip_levels()` 只读级数；mip 级数创建后不可变（wgpu 不支持追加）。
+  - 生成是纯 CPU 计算、发生在解码后上传前：`queue.write_texture` 只是排队拷贝，
+    **不产生额外提交**，不改变帧循环结构。
+  - 新增示例 `texture_filter`（Nearest / Linear / 引擎生成 mip / 调用方整链 四列对照）
+    与对外文档 [`docs/reference/texture.md`](docs/reference/texture.md)。
 - **新增示例 `ui_kit`**：迷你即时模式 UI（两页）——轨道场仪表盘 + 设置页。设置页默认只有
   一个「管道」开关，打开后才展开它的两个属性（壁厚 / 高度），三者满足条件才出现
   「天哪，太棒了！」；狂乱时走「离屏 → 自定义材质」做镜头扭曲 / 色散 / 六瓣万花筒，

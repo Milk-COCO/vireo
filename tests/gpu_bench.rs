@@ -10875,3 +10875,153 @@ fn dx12_shaders_compile_and_draw() {
         "DX12 上 SDF 圆应是 RED 的 sRGB 输出 ≈(244,111,129)；实际 ({r},{g},{bl})"
     );
 }
+
+/// **mip 链真的被采样到**：1px 棋盘贴图缩到 1/4 时，有 mip 的方差应远小于只有基级。
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn probe_texture_mipmaps_reduce_minification_variance() {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let gpu = Arc::new(GpuContext::new(&instance));
+    let canvas = OffscreenCanvas::new(&gpu, 32, 32);
+
+    const N: u32 = 64;
+    let mut px = vec![0u8; (N * N * 4) as usize];
+    for y in 0..N {
+        for x in 0..N {
+            // 2px 棋盘：双线性在块内取到纯色 → 缩小后必定出现摩尔纹；
+            // 而它的 2×2 平均级是均匀灰，mip 能把它完全抹平。
+            let v = if ((x / 2) ^ (y / 2)) & 1 == 0 {
+                0u8
+            } else {
+                255u8
+            };
+            let i = ((y * N + x) * 4) as usize;
+            px[i] = v;
+            px[i + 1] = v;
+            px[i + 2] = v;
+            px[i + 3] = 255;
+        }
+    }
+
+    // 64×64 画进 21×21（比例 3.05，故意不是整数倍）：每个输出像素落在不同的
+    // texel 相位上，无 mip 时必然抖；有 mip 时 LOD≈1.6 落到 2×2 平均级的均匀灰。
+    let variance = |tex: &Texture| -> f32 {
+        let mut b = DrawBatch::new();
+        b.set_texture(Some(tex));
+        draw_rectangle(&mut b, Pos::new(0.0, 0.0), 21.0, 21.0, Some(WHITE));
+        canvas.draw(Some(BLACK), &[&b]);
+        let out = canvas.read_pixels();
+        let mut vals = Vec::new();
+        for y in 4..17u32 {
+            for x in 4..17u32 {
+                let i = ((y * 32 + x) * 4) as usize;
+                vals.push(out[i] as f32);
+            }
+        }
+        let mean = vals.iter().sum::<f32>() / vals.len() as f32;
+        vals.iter().map(|v| (v - mean) * (v - mean)).sum::<f32>() / vals.len() as f32
+    };
+
+    let mut base_only = Texture::from_rgba(N, N, &px, &gpu);
+    base_only.set_sampler(&gpu, &SamplerOptions::TRILINEAR);
+    let v_base = variance(&base_only);
+
+    let mut mipmapped = Texture::from_rgba_with_options(
+        N,
+        N,
+        &px,
+        &gpu,
+        &TextureOptions {
+            mipmaps: MipmapPolicy::Box,
+        },
+    );
+    assert_eq!(mipmapped.mip_levels(), 7, "64×64 的 Box 链应为 7 级");
+    mipmapped.set_sampler(&gpu, &SamplerOptions::TRILINEAR);
+    let v_mip = variance(&mipmapped);
+
+    println!("[probe] 缩小方差: base_only={v_base:.1} mip={v_mip:.1}");
+    assert!(
+        v_base > 1000.0,
+        "无 mip 的 1px 棋盘缩小后应有明显锯齿（方差 {v_base:.1}）"
+    );
+    assert!(
+        v_mip < v_base * 0.1,
+        "有 mip 后方差应显著下降：mip={v_mip:.1} vs base={v_base:.1}"
+    );
+}
+
+/// **采样器选项真的改变了采样**：2×1 黑白贴图放大后，Linear 在 texel 交界给中间值，
+/// Nearest 只能给黑或白。
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn probe_texture_sampler_filters_differ() {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let gpu = Arc::new(GpuContext::new(&instance));
+    let canvas = OffscreenCanvas::new(&gpu, 16, 16);
+
+    let px = [0u8, 0, 0, 255, 255, 255, 255, 255]; // 2×1：黑、白
+    let center = |opts: &SamplerOptions| -> (u8, u8, u8) {
+        let mut tex = Texture::from_rgba(2, 1, &px, &gpu);
+        tex.set_sampler(&gpu, opts);
+        let mut b = DrawBatch::new();
+        b.set_texture(Some(&tex));
+        draw_rectangle(&mut b, Pos::new(0.0, 0.0), 16.0, 16.0, Some(WHITE));
+        canvas.draw(Some(BLACK), &[&b]);
+        let out = canvas.read_pixels();
+        let i = ((8 * 16 + 8) * 4) as usize;
+        (out[i], out[i + 1], out[i + 2])
+    };
+
+    let linear = center(&SamplerOptions::DEFAULT);
+    let nearest = center(&SamplerOptions::PIXEL_ART);
+    println!("[probe] texel 交界像素: linear={linear:?} nearest={nearest:?}");
+    assert!(
+        (60..=250).contains(&linear.0),
+        "Linear 在交界处应给中间值，实际 {linear:?}"
+    );
+    assert!(
+        nearest.0 == 0 || nearest.0 == 255,
+        "Nearest 应保持硬边（只可能是黑或白），实际 {nearest:?}"
+    );
+}
+
+/// **默认采样不改变颜色**：`SamplerOptions::DEFAULT` 与默认构造的采样器结果一致，
+/// 且纯色贴图往返后仍是原色（±2 量化误差）。
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn probe_texture_default_sampler_keeps_colors() {
+    let instance =
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
+    let gpu = Arc::new(GpuContext::new(&instance));
+    let canvas = OffscreenCanvas::new(&gpu, 32, 32);
+
+    let base = [128u8, 64, 32, 255];
+    let px: Vec<u8> = base.iter().copied().cycle().take(4 * 4 * 4).collect();
+    let draw = |tex: &Texture| -> (u8, u8, u8) {
+        let mut b = DrawBatch::new();
+        b.set_texture(Some(tex));
+        draw_rectangle(&mut b, Pos::new(0.0, 0.0), 32.0, 32.0, Some(WHITE));
+        canvas.draw(Some(BLACK), &[&b]);
+        let out = canvas.read_pixels();
+        let i = ((16 * 32 + 16) * 4) as usize;
+        (out[i], out[i + 1], out[i + 2])
+    };
+
+    let default_tex = Texture::from_rgba(4, 4, &px, &gpu);
+    assert_eq!(default_tex.mip_levels(), 1);
+    let mut explicit_tex = Texture::from_rgba(4, 4, &px, &gpu);
+    explicit_tex.set_sampler(&gpu, &SamplerOptions::DEFAULT);
+
+    let a = draw(&default_tex);
+    let b = draw(&explicit_tex);
+    println!("[probe] 默认 vs 显式 DEFAULT: {a:?} / {b:?}");
+    assert_eq!(a, b, "显式 DEFAULT 必须与默认采样器逐通道一致");
+    for (got, want) in [(a.0, base[0]), (a.1, base[1]), (a.2, base[2])] {
+        assert!(
+            got.abs_diff(want) <= 2,
+            "纯色贴图往返应保持原色：got {got}, want {want}"
+        );
+    }
+}

@@ -53,6 +53,7 @@
 | `texture_repeat` | 左 Repeat 平铺、右 ClampToEdge 钳制 |
 | `texture_sdf_geo` | 同一贴图在几何路径（上）与 SDF 路径（下）的差别 |
 | `texture_fun` | logo 的花哨玩法 |
+| `texture_filter` | 纹理过滤与 mip：Nearest / Linear / Box mip（引擎生成）/ Box mip（调用方整链）四列对照 |
 
 ## Batch / 裁切
 

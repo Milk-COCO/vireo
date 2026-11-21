@@ -245,7 +245,11 @@ pub mod prelude {
     pub use crate::text::draw_text_hud;
     pub use crate::text::draw_text_parts;
     pub use crate::text::split_hud;
+    pub use crate::texture::DecodedImage;
+    pub use crate::texture::MipmapPolicy;
+    pub use crate::texture::SamplerOptions;
     pub use crate::texture::Texture;
+    pub use crate::texture::TextureOptions;
     pub use crate::vibrate::VibrateKind;
     pub use crate::vibrate::cancel_vibration;
     pub use crate::vibrate::has_vibrator;

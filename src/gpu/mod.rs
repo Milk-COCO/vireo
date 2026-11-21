@@ -16,6 +16,31 @@ use crate::glyphon::ColorMode;
 use crate::material::Material;
 use crate::text::{TextContext, TextSystem};
 
+/// 采样器缓存键：[`SamplerOptions`](crate::texture::SamplerOptions) 的 `Eq + Hash`
+/// 投影（两个 f32 字段按位比较；非法值在调用方入口已 panic）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub(crate) struct SamplerKey {
+    address: wgpu::AddressMode,
+    filter: wgpu::FilterMode,
+    mipmap_filter: wgpu::MipmapFilterMode,
+    anisotropy: u16,
+    lod_min_bits: u32,
+    lod_max_bits: u32,
+}
+
+impl SamplerKey {
+    pub(crate) fn of(opts: &crate::texture::SamplerOptions) -> Self {
+        Self {
+            address: opts.address,
+            filter: opts.filter,
+            mipmap_filter: opts.mipmap_filter,
+            anisotropy: opts.anisotropy,
+            lod_min_bits: opts.lod_min_clamp.to_bits(),
+            lod_max_bits: opts.lod_max_clamp.to_bits(),
+        }
+    }
+}
+
 /// 共享 GPU 资源 —— 多个窗口/离屏纹理共用同一套 device/queue/pipeline
 pub struct GpuContext {
     pub device: wgpu::Device,
@@ -28,9 +53,9 @@ pub struct GpuContext {
     pub default_sampler: wgpu::Sampler,
     pub(crate) non_filtering_sampler: wgpu::Sampler,
     pub(crate) comparison_sampler: wgpu::Sampler,
-    /// address mode sampler 懒缓存（Repeat/MirrorRepeat/ClampToBorder 按需建；
-    /// ClampToEdge 短路走 `default_sampler`，不进表）。
-    sampler_cache: Mutex<FxHashMap<wgpu::AddressMode, wgpu::Sampler>>,
+    /// 采样器懒缓存（键见 [`SamplerKey`]）。[`SamplerOptions::DEFAULT`]
+    /// (crate::texture::SamplerOptions::DEFAULT) 短路走 `default_sampler`，不进表。
+    sampler_cache: Mutex<FxHashMap<SamplerKey, wgpu::Sampler>>,
     pub white_texture: wgpu::Texture,
     pub white_texture_view: wgpu::TextureView,
     pub white_bind_group: Arc<wgpu::BindGroup>,
@@ -960,27 +985,34 @@ impl GpuContext {
         }
     }
 
-    /// 按 address mode 取 filtering sampler（Linear；三轴同 mode）。
-    /// ClampToEdge 短路返回 `default_sampler`；其余懒创建＋缓存（冷门后端建不出
-    /// 某 mode 时只影响用它的人，不拖累 `new`）。
-    pub(crate) fn sampler_for(&self, mode: wgpu::AddressMode) -> wgpu::Sampler {
-        if mode == wgpu::AddressMode::ClampToEdge {
+    /// 按 [`SamplerOptions`](crate::texture::SamplerOptions) 取采样器。
+    ///
+    /// `SamplerOptions::DEFAULT`（Linear / mipmap Nearest / ClampToEdge / aniso 1 /
+    /// lod 0..=32）短路返回 `default_sampler`；其余按键懒创建＋缓存（冷门后端建不出
+    /// 某个组合时只影响用它的人，不拖累 `new`）。
+    pub(crate) fn sampler_for(&self, opts: &crate::texture::SamplerOptions) -> wgpu::Sampler {
+        if *opts == crate::texture::SamplerOptions::DEFAULT {
             return self.default_sampler.clone();
         }
-        if let Some(s) = self.sampler_cache.lock().unwrap().get(&mode) {
+        let key = SamplerKey::of(opts);
+        if let Some(s) = self.sampler_cache.lock().unwrap().get(&key) {
             return s.clone();
         }
         let s = self.device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("vireo address sampler"),
-            address_mode_u: mode,
-            address_mode_v: mode,
-            address_mode_w: mode,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
+            label: Some("vireo sampler"),
+            address_mode_u: opts.address,
+            address_mode_v: opts.address,
+            address_mode_w: opts.address,
+            mag_filter: opts.filter,
+            min_filter: opts.filter,
+            mipmap_filter: opts.mipmap_filter,
+            lod_min_clamp: opts.lod_min_clamp,
+            lod_max_clamp: opts.lod_max_clamp,
+            anisotropy_clamp: opts.anisotropy,
             border_color: Some(wgpu::SamplerBorderColor::TransparentBlack),
             ..Default::default()
         });
-        self.sampler_cache.lock().unwrap().insert(mode, s.clone());
+        self.sampler_cache.lock().unwrap().insert(key, s.clone());
         s
     }
 
