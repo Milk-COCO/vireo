@@ -201,7 +201,13 @@ fn fs_main(in: VertexOutput) -> @location(0) vec4<f32> {
         }
         default: {
             // 未知类型：不画。否则参数会被当成边索引读（`count` 可能上千 → 卡死 GPU）。
+            //
+            // `break;` 不能省：naga 把 `discard`（IR 的 `Statement::Kill`）当成终结语句，
+            // 于是不为该 case 补 `break;`；而 FXC（DX12 的 HLSL 编译器）不把 `discard`
+            // 当终结语句，会报 "non-empty case statements must have break or return"。
+            // 显式写出来，naga 原样保留，FXC 才能过。
             discard;
+            break;
         }
     }
     // 渐变：**唯一**应用点（8 种形状走同一条路）。色带**替换**实例色，贴图仍乘进来。

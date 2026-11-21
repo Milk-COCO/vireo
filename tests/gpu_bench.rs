@@ -10832,3 +10832,46 @@ fn probe_material_with_additive_blend() {
         "材质应输出纯红；实际 ({r},{g},{bl}) —— 白说明材质被丢掉"
     );
 }
+
+/// DX12 回归：instance / glyphon 着色器必须能翻成 HLSL 并画出来。
+///
+/// naga 把 `discard`（IR 的 `Statement::Kill`）当成终结语句，于是不为该 case 补
+/// `break;`；FXC 不把 `discard` 当终结语句，会报 "non-empty case statements must
+/// have break or return"（X3533）——整条 DX12 路径第一帧就 fatal。用例在 DX12 后端
+/// 离屏画一个 SDF 圆 + 一行字：两种着色器都要编译通过，且中心像素是 `RED` 的 sRGB 输出。
+///
+/// 没有 DX12 适配器时跳过（其它平台/环境照常跑）。
+#[test]
+#[ignore = "requires GPU; run with --ignored"]
+fn dx12_shaders_compile_and_draw() {
+    let mut desc = wgpu::InstanceDescriptor::new_without_display_handle_from_env();
+    desc.backends = wgpu::Backends::DX12;
+    let instance = wgpu::Instance::new(desc);
+    if pollster::block_on(instance.enumerate_adapters(wgpu::Backends::DX12)).is_empty() {
+        eprintln!("skip: no DX12 adapter on this machine");
+        return;
+    }
+    let gpu = Arc::new(GpuContext::new(&instance));
+
+    let canvas = OffscreenCanvas::new(&gpu, 96, 96);
+    let mut b = DrawBatch::new();
+    draw_circle(&mut b, Pos::new(48.0, 48.0), 24.0, Some(RED));
+    draw_text(
+        &mut b.texts,
+        "DX",
+        Pos::new(4.0, 4.0),
+        TextDef::default().font_size(14.0),
+        TextOverride::from_color(WHITE),
+    );
+    canvas.draw(Some(BLACK), &[&b]);
+
+    let px = canvas.read_pixels();
+    let i = ((48 * 96 + 48) * 4) as usize;
+    let (r, g, bl) = (px[i], px[i + 1], px[i + 2]);
+    // `RED` 是锈红 (0.90, 0.16, 0.22) 线性值；sRGB 表面输出约 (244, 111, 129)。
+    println!("[dx12] center = ({r},{g},{bl})");
+    assert!(
+        (r as i32 - 244).abs() <= 8 && (g as i32 - 111).abs() <= 8 && (bl as i32 - 129).abs() <= 8,
+        "DX12 上 SDF 圆应是 RED 的 sRGB 输出 ≈(244,111,129)；实际 ({r},{g},{bl})"
+    );
+}
