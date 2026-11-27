@@ -1265,8 +1265,7 @@ fn region_is_red(pixels: &[u8], w: u32, x0: u32, y0: u32, x1: u32, y1: u32) -> b
     true
 }
 
-/// 断言指定区域内全部像素「接近蓝色」（B 高、R/G 低）。
-/// 区域内是否全为绿色（G 高、R/B 低）。
+/// 断言指定区域内全部像素「接近绿色」（G 高、R/B 低）。
 fn region_is_green(pixels: &[u8], w: u32, x0: u32, y0: u32, x1: u32, y1: u32) -> bool {
     for y in y0..y1 {
         for x in x0..x1 {
@@ -1278,6 +1277,8 @@ fn region_is_green(pixels: &[u8], w: u32, x0: u32, y0: u32, x1: u32, y1: u32) ->
     }
     true
 }
+
+/// 断言指定区域内全部像素「接近蓝色」（B 高、R/G 低）。
 fn region_is_blue(pixels: &[u8], w: u32, x0: u32, y0: u32, x1: u32, y1: u32) -> bool {
     for y in y0..y1 {
         for x in x0..x1 {
