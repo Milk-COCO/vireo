@@ -342,7 +342,7 @@ async fn main(app: App) {
     let mut theme_registered = false;
 
     // 随包贴图：证明 assets/logo.png 真的解码成功了（不是 missing 棋盘）。
-    let asset_tex = app.load_texture_asset("logo.png");
+    let asset_tex = app.load_texture_or_placeholder(Source::asset("logo.png"));
 
     // ---- 字形缓存基准（可选，见 TextBench 的文档）----
     let mut bench_state = if android_bench_requested() {
@@ -362,7 +362,7 @@ async fn main(app: App) {
         if let Some(bench) = bench_state.as_mut() {
             let glyphs = ctx.app().gpu.text().glyphs();
             if bench.frame == 0 && bench.stage < TextBench::BUDGETS.len() {
-                glyphs.set_budget(TextBench::BUDGETS[bench.stage]);
+                glyphs.set_hard_budget(TextBench::BUDGETS[bench.stage]);
                 bench.rasters = glyphs.stats().rasterizations;
                 bench.sum_ms = 0.0;
                 bench.done = 0;
